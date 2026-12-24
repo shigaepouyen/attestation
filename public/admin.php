@@ -21,6 +21,7 @@ if (!isset($_SESSION['admin_ok']) || $_SESSION['admin_ok'] !== true) {
     $u = $_POST['u'] ?? '';
     $p = $_POST['p'] ?? '';
     if ($u === ($config['admin']['user'] ?? 'admin') && password_verify($p, $config['admin']['pass_hash'] ?? '')) {
+      session_regenerate_id(true);
       $_SESSION['admin_ok'] = true;
       header('Location: '.$_SERVER['PHP_SELF']); 
       exit;
@@ -84,6 +85,11 @@ if (!isset($_SESSION['admin_ok']) || $_SESSION['admin_ok'] !== true) {
   </html>
   <?php
   exit;
+}
+
+// Jeton CSRF des actions du tableau de bord
+if (empty($_SESSION['csrf'])) {
+  $_SESSION['csrf'] = bin2hex(random_bytes(32));
 }
 
 // Fonctions utilitaires
@@ -183,6 +189,9 @@ $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
   .pagination a { color: var(--primary); text-decoration: none; font-weight: 600; }
   .actions-cell a { color: var(--primary); text-decoration:none; margin-right:10px; }
   .actions-cell a.danger { color: var(--danger); }
+  .inline-form { display: inline; }
+  .link-btn { background: none; border: none; padding: 0; margin-right: 10px; font: inherit; color: var(--primary); cursor: pointer; }
+  .link-btn.danger { color: var(--danger); }
   .flash-msg { padding: 1rem; border-radius: var(--border-radius); margin-bottom: 1.5rem; border: 1px solid; }
   .flash-success { background-color: #d1e7dd; color: #0f5132; border-color: #badbcc; }
   .flash-error { background-color: #f8d7da; color: #842029; border-color: #f5c2c7; }
@@ -251,8 +260,18 @@ $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
               <td><?=h($relance_status)?></td>
               <td class="actions-cell">
                 <?php if (empty($r['deleted_at'])): ?>
-                  <a href="admin_actions.php?action=remind&id=<?=h($r['id'])?>" title="Envoyer un rappel maintenant">Rappel</a>
-                  <a href="admin_actions.php?action=delete&id=<?=h($r['id'])?>" class="danger" onclick="return confirm('Êtes-vous sûr de vouloir supprimer cette attestation ? Cette action est irréversible.')" title="Supprimer manuellement">Supprimer</a>
+                  <form method="post" action="admin_actions.php" class="inline-form">
+                    <input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>">
+                    <input type="hidden" name="action" value="remind">
+                    <input type="hidden" name="id" value="<?=h($r['id'])?>">
+                    <button type="submit" class="link-btn" title="Envoyer un rappel maintenant">Rappel</button>
+                  </form>
+                  <form method="post" action="admin_actions.php" class="inline-form" onsubmit="return confirm('Êtes-vous sûr de vouloir supprimer cette attestation ? Cette action est irréversible.')">
+                    <input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>">
+                    <input type="hidden" name="action" value="delete">
+                    <input type="hidden" name="id" value="<?=h($r['id'])?>">
+                    <button type="submit" class="link-btn danger" title="Supprimer manuellement">Supprimer</button>
+                  </form>
                 <?php else: ?>
                   —
                 <?php endif; ?>
@@ -291,11 +310,11 @@ $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
       <summary>Réinitialisation Globales (irréversibles)</summary>
       <div>
         <p>Attention : L'action suivante supprimera <strong>toutes</strong> les attestations de la base de données et <strong>tous</strong> les fichiers téléversés dans le stockage. Cette opération est définitive.</p>
-        <a href="admin_actions.php?action=global_reset" 
-          class="btn btn-danger" 
-          onclick="return confirm('Êtes-vous absolument sûr de vouloir tout effacer ?\nCette action est IRREVERSIBLE et supprimera toutes les données et tous les fichiers.')">
-          Réinitialisation Globale
-        </a>
+        <form method="post" action="admin_actions.php" class="inline-form" onsubmit="return confirm('Êtes-vous absolument sûr de vouloir tout effacer ?\nCette action est IRREVERSIBLE et supprimera toutes les données et tous les fichiers.')">
+          <input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>">
+          <input type="hidden" name="action" value="global_reset">
+          <button type="submit" class="btn btn-danger">Réinitialisation Globale</button>
+        </form>
       </div>
     </details>
 

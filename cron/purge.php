@@ -2,8 +2,6 @@
 // cron/purge.php
 // Tâche CRON pour purger les anciennes attestations soft-deleted
 
-require_once __DIR__ . '/../vendor/autoload.php';
-
 $config = require __DIR__ . '/../config.php';
 
 // Configuration et création du répertoire de logs
