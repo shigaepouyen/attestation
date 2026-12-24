@@ -9,10 +9,22 @@ if (!isset($_SESSION['admin_ok']) || $_SESSION['admin_ok'] !== true) {
     exit('Accès interdit.');
 }
 
+// 2. Les actions modifient des données : POST + jeton CSRF obligatoires,
+// sinon un simple lien ouvert par l'admin suffirait à tout effacer.
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    http_response_code(405);
+    header('Allow: POST');
+    exit('Méthode non autorisée.');
+}
+if (empty($_SESSION['csrf']) || !is_string($_POST['csrf'] ?? null) || !hash_equals($_SESSION['csrf'], $_POST['csrf'])) {
+    http_response_code(403);
+    exit('La session a expiré. Revenez au tableau de bord et réessayez.');
+}
+
 $config = require __DIR__ . '/../config.php';
 require_once __DIR__ . '/../lib/sendmail.php';
 
-$action = $_GET['action'] ?? '';
+$action = $_POST['action'] ?? '';
 $now = time();
 
 // Action de réinitialisation globale (ne nécessite pas d'ID)
@@ -45,7 +57,7 @@ if ($action === 'global_reset') {
 }
 
 // Actions nécessitant un ID
-$id = (int)($_GET['id'] ?? 0);
+$id = (int)($_POST['id'] ?? 0);
 if ($id <= 0 || !in_array($action, ['delete', 'remind'])) {
     header('Location: admin.php?error=InvalidAction');
     exit;
@@ -64,7 +76,7 @@ try {
         exit;
     }
 
-    // 2. Exécuter l'action demandée
+    // 3. Exécuter l'action demandée
     switch ($action) {
         case 'delete':
             // Suppression physique du fichier
@@ -110,6 +122,6 @@ EOT;
     exit;
 }
 
-// 3. Rediriger vers le tableau de bord
+// 4. Rediriger vers le tableau de bord
 header('Location: admin.php?action_success=1');
 exit;
