@@ -9,12 +9,13 @@ Une application PHP simple et robuste pour collecter, suivre et gérer les attes
 ## 🎯 Fonctionnalités
 
 *   **Portail de Dépôt Public** : Un formulaire simple et sécurisé pour que les intervenants puissent téléverser leur attestation au format PDF.
-*   **Date de Fin de Validité** : Le formulaire propose une date de fin de validité par défaut (6 mois à partir du jour même), que l'utilisateur peut ajuster si nécessaire.
+*   **Date de Fin de Validité** : Le formulaire propose une date de fin de validité par défaut (6 mois à partir du jour même), que l'utilisateur peut avancer. Une date passée ou au-delà de `max_validity_months` (6) est refusée.
+*   **Remplacement confirmé** : Si une attestation encore valable existe pour l'adresse saisie, le nouveau document reste en attente jusqu'à ce que son titulaire confirme depuis le lien reçu par e-mail (7 jours). Un premier dépôt, ou un dépôt après expiration, est enregistré tout de suite.
 *   **Tableau de Bord Administrateur** : Une interface sécurisée pour les administrateurs avec des statistiques, une liste filtrable des attestations et des actions manuelles (rappel, suppression).
 *   **Rappels Automatiques Intelligents** : Un script cron envoie des rappels par e-mail aux intervenants avant l'expiration de leur attestation, mais uniquement durant la période scolaire (septembre à juin) et seulement si l'attestation expire avant la fin de l'année scolaire en cours.
 *   **Purge Automatique** : Les attestations expirées sont automatiquement marquées comme supprimées et les fichiers associés sont effacés.
 *   **Portail pour la Direction** : Un lien sécurisé, envoyé par e-mail, permet à la direction de consulter la liste des attestations actives et de télécharger une archive ZIP.
-*   **Journalisation** : Les actions importantes (uploads, erreurs) sont journalisées pour l'audit.
+*   **Journalisation** : Les actions importantes (uploads, erreurs) sont journalisées sans nom, adresse complète ni IP. Les lignes de plus de `log_retention_days` jours (90 par défaut) sont retirées par `cron/purge.php`.
 
 ---
 
@@ -32,10 +33,15 @@ Une application PHP simple et robuste pour collecter, suivre et gérer les attes
 │   ├── weekly_digest.php   # Tâche cron pour le rapport hebdomadaire à la direction
 │   └── purge.php           # Tâche cron pour la suppression définitive des données
 ├── lib/
+│   ├── db.php              # Ouverture et mise à niveau de la base
+│   ├── deposits.php        # Règles de dépôt et de remplacement
+│   ├── logs.php            # Masquage et durée de conservation des journaux
+│   ├── page.php            # Page simple avec un message
 │   └── sendmail.php        # Utilitaire pour l'envoi d'e-mails (via PHPMailer)
 ├── public/
 │   ├── index.php           # Formulaire de dépôt public
 │   ├── upload.php          # Script de traitement du téléversement
+│   ├── confirm.php         # Confirmation d'un remplacement
 │   ├── admin.php           # Tableau de bord administrateur
 │   ├── admin_actions.php   # Script de traitement des actions admin
 │   ├── rapport.php         # Portail de consultation pour la direction
@@ -138,6 +144,17 @@ CREATE TABLE attestations (
 *   **Noms de fichiers** : Les noms de fichiers originaux sont remplacés par des UUIDs pour éviter les conflits et les injections.
 *   **Authentification** : L'accès au panneau d'administration est protégé par un nom d'utilisateur et un mot de passe haché (Argon2ID).
 *   **Protection CSRF** : Des jetons CSRF sont utilisés sur tous les formulaires pour se prémunir contre les attaques de type Cross-Site Request Forgery.
+*   **Remplacement** : Connaître l'adresse d'un intervenant ne suffit pas à remplacer son document, il faut aussi avoir accès à sa boîte e-mail.
 *   **Honeypot** : Un champ caché est présent dans le formulaire de dépôt pour tromper les bots spammeurs.
 *   **Validation des données** : Toutes les données entrantes (champs de formulaire, fichiers) sont rigoureusement validées côté serveur.
 *   **Soft Delete** : Les attestations ne sont pas immédiatement supprimées de la base de données, mais marquées avec un `deleted_at`, permettant une éventuelle récupération et assurant l'intégrité des logs.
+
+---
+
+## 🧪 Tests
+
+```bash
+php tests/depot.php
+```
+
+Le script copie l'application dans un dossier temporaire, la lance sur `127.0.0.1` sans envoyer de vrais e-mails, puis vérifie les dépôts, les remplacements, les noms avec apostrophe et la purge des journaux. Il ne touche ni à `db/` ni à `storage/`.

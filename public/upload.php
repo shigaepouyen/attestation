@@ -121,6 +121,9 @@ function write_log($path, $line) {
 // Chargement de la configuration
 // -------------------------------
 $config = require __DIR__ . '/../config.php';
+require_once __DIR__ . '/../lib/db.php';
+require_once __DIR__ . '/../lib/deposits.php';
+require_once __DIR__ . '/../lib/page.php';
 if (empty($config['db_file']) || empty($config['storage_dir']) || empty($config['csv_path'])) {
     fail("Configuration du serveur incomplète. Veuillez vérifier le fichier config.php.", 500);
 }
@@ -132,11 +135,11 @@ $uploadLog = rtrim($logDir, '/') . '/upload.log';
 // Vérifications de sécurité : CSRF et Honeypot
 // -------------------------------
 if (empty($_POST['csrf']) || !hash_equals($_SESSION['csrf'] ?? '', $_POST['csrf'])) {
-    write_log($uploadLog, "[" . date('c') . "] CSRF invalide depuis " . ($_SERVER['REMOTE_ADDR'] ?? 'UNKNOWN'));
+    write_log($uploadLog, "[" . date('c') . "] CSRF invalide");
     fail('La session a expiré ou le formulaire est invalide. Veuillez réessayer.');
 }
 if (!empty($_POST['website'])) {
-    write_log($uploadLog, "[" . date('c') . "] Honeypot déclenché (bot) depuis " . ($_SERVER['REMOTE_ADDR'] ?? 'UNKNOWN'));
+    write_log($uploadLog, "[" . date('c') . "] Honeypot déclenché (bot)");
     fail('Soumission refusée (détection de bot).');
 }
 
@@ -162,8 +165,6 @@ if (!preg_match('/^[\p{L}\' -]+$/u', $nom_raw) || !preg_match('/^[\p{L}\' -]+$/u
 // --- Validation de l'e-mail ---
 $parent_email = filter_var($email_raw, FILTER_VALIDATE_EMAIL);
 
-write_log($uploadLog, "[" . date('c') . "] Tentative d'upload par " . ($parent_email ?: 'NO_EMAIL') . " (nom={$nom_raw}, prenom={$prenom_raw}) IP=" . ($_SERVER['REMOTE_ADDR'] ?? 'UNKNOWN'));
-
 if (empty($nom_raw) || empty($prenom_raw)) {
     fail('Le nom et le prénom sont requis.');
 }
@@ -176,11 +177,17 @@ $expiry_dt = DateTime::createFromFormat('Y-m-d', $expiry_at_raw);
 if (!$expiry_dt || $expiry_dt->format('Y-m-d') !== $expiry_at_raw) {
     fail('La date de fin de validité fournie est invalide.');
 }
-$expiry = $expiry_dt->getTimestamp();
+if ($expiry_at_raw < date('Y-m-d')) {
+    fail('Cette attestation n\'est plus valable. Demandez-en une nouvelle avant de la déposer.');
+}
+if ($expiry_at_raw > max_expiry_date($config)) {
+    fail('La date de fin de validité est trop lointaine : une attestation vaut 6 mois. Vérifiez la date inscrite sur le document.');
+}
+$expiry = $expiry_dt->setTime(23, 59, 59)->getTimestamp();
 
-// Nettoyage pour la base de données après validation
-$nom = htmlspecialchars($nom_raw, ENT_QUOTES, 'UTF-8');
-$prenom = htmlspecialchars($prenom_raw, ENT_QUOTES, 'UTF-8');
+// Enregistrés tels quels : la conversion en HTML se fait à l'affichage
+$nom = $nom_raw;
+$prenom = $prenom_raw;
 
 // -------------------------------
 // Validation du fichier
@@ -230,39 +237,66 @@ write_log($uploadLog, "[" . date('c') . "] Fichier stocké: " . $destPath);
 // -------------------------------
 // Mise à jour de la base de données (SQLite)
 // -------------------------------
+$now = time();
+$deposit = [
+    'nom' => $nom,
+    'prenom' => $prenom,
+    'parent_email' => $parent_email,
+    'filename' => $finalName,
+    'expiry_at' => $expiry,
+];
+$confirm_token = false; // false : enregistré tout de suite ; null : trop de demandes ; sinon le jeton
 try {
-    $db = new PDO('sqlite:' . $config['db_file']);
-    $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-
-    $now = time();
-    $token = bin2hex(random_bytes(24));
-
-    $db->beginTransaction();
-    // On cherche une attestation existante pour cet email, même si elle a été supprimée
-    $stmt = $db->prepare('SELECT * FROM attestations WHERE parent_email = ?');
-    $stmt->execute([$parent_email]);
-    $existing = $stmt->fetch(PDO::FETCH_ASSOC);
-
-    if ($existing) {
-        if (!empty($existing['filename'])) {
-            $oldPath = $storageDir . '/' . $existing['filename'];
-            if (file_exists($oldPath)) @unlink($oldPath);
-        }
-        $upd = $db->prepare('UPDATE attestations SET nom=?, prenom=?, filename=?, token=?, uploaded_at=?, expiry_at=?, reminder_sent=0, deleted_at=NULL WHERE id=?');
-        $upd->execute([$nom, $prenom, basename($destPath), $token, $now, $expiry, $existing['id']]);
-        $recordId = $existing['id'];
+    $db = open_db($config);
+    $db->exec('BEGIN IMMEDIATE');
+    if (has_active_deposit($db, $parent_email)) {
+        // Connaître une adresse ne suffit pas à remplacer un document valable :
+        // son titulaire confirme depuis l'e-mail reçu.
+        $confirm_token = add_pending($db, $deposit);
     } else {
-        $ins = $db->prepare('INSERT INTO attestations (nom,prenom,parent_email,filename,token,uploaded_at,expiry_at) VALUES (?,?,?,?,?,?,?)');
-        $ins->execute([$nom, $prenom, $parent_email, basename($destPath), $token, $now, $expiry]);
-        $recordId = $db->lastInsertId();
+        [$recordId, $oldFile] = save_deposit($db, $deposit);
     }
-    $db->commit();
-
-} catch (Exception $e) {
-    if ($db->inTransaction()) $db->rollBack();
+    $db->exec('COMMIT');
+    if ($confirm_token === false) delete_stored_file($config, $oldFile);
+} catch (Throwable $e) {
     @unlink($destPath);
     write_log($uploadLog, "[" . date('c') . "] Erreur DB: " . $e->getMessage());
     fail('Erreur serveur lors de l\'enregistrement des données.', 500);
+}
+
+if ($confirm_token === null) {
+    @unlink($destPath);
+    fail('Trop de demandes de remplacement pour cette adresse aujourd\'hui. Ouvrez un des liens déjà reçus par e-mail, ou réessayez demain.', 429);
+}
+
+if ($confirm_token !== false) {
+    require_once __DIR__ . '/../lib/sendmail.php';
+    $link = rtrim($config['site_base_url'] ?? '', '/') . '/confirm.php?token=' . $confirm_token;
+    $days = PENDING_DAYS;
+    $deposited = date('d/m/Y à H:i', $now);
+    $body = <<<EOT
+Bonjour,
+
+Une nouvelle attestation d'honorabilité a été déposée avec votre adresse e-mail, au nom de {$prenom} {$nom}, le {$deposited}.
+
+Vous avez déjà une attestation valable. Pour la remplacer par la nouvelle, ouvrez ce lien puis confirmez :
+{$link}
+
+Le lien fonctionne pendant {$days} jours. Sans confirmation, rien ne change et le nouveau document est supprimé.
+Ce dépôt ne vient pas de vous ? Ignorez ce message.
+
+Cordialement,
+L'équipe de l'APEL
+EOT;
+    if (!sendMail($parent_email, "Confirmez le remplacement de votre attestation d'honorabilité", $body, $config)) {
+        $db->prepare('DELETE FROM pending_deposits WHERE token_hash = ?')->execute([hash('sha256', $confirm_token)]);
+        @unlink($destPath);
+        fail('L\'e-mail de confirmation n\'a pas pu être envoyé. Votre attestation actuelle est conservée. Réessayez plus tard.', 502);
+    }
+    render_page('Une dernière étape : vos e-mails',
+        '<p>Une attestation valable existe déjà pour cette adresse. Pour la remplacer, ouvrez le lien que nous venons d\'envoyer à <strong>'
+        . htmlspecialchars($parent_email, ENT_QUOTES, 'UTF-8') . '</strong>, puis confirmez.</p>'
+        . '<p>Rien ne change tant que vous n\'avez pas confirmé. Pensez à regarder dans les courriers indésirables.</p>');
 }
 
 // -------------------------------
@@ -270,7 +304,7 @@ try {
 // -------------------------------
 try {
     if (($fp = fopen($config['csv_path'], 'ab'))) {
-        fputcsv($fp, [date('c'), $recordId, $nom, $prenom, $parent_email, basename($destPath)], ';');
+        fputcsv($fp, [date('c'), $recordId, 'depot'], ';', '"', '');
         fclose($fp);
     }
 } catch (Throwable $e) {
@@ -300,7 +334,7 @@ Elle a été enregistrée avec succès et est valide jusqu'au {$expiry_date_form
 Pour toute nouvelle démarche, vous pouvez utiliser le lien suivant :
 {$site_link}
 
-Notez que ce document remplace toute attestation précédemment fournie. Si cette attestation n'est pas renouvelée, elle sera conservée pendant {$retention_text} après sa date d'expiration avant d'être définitivement supprimée de nos systèmes.
+Si cette attestation n'est pas renouvelée, elle sera conservée pendant {$retention_text} après sa date d'expiration avant d'être définitivement supprimée de nos systèmes.
 
 Nous vous remercions pour votre coopération.
 
@@ -309,7 +343,7 @@ L'équipe de l'APEL
 EOT;
 
 if (!sendMail($parent_email, $subject, $body, $config)) {
-    write_log($uploadLog, "[" . date('c') . "] Echec de l'envoi de l'email de confirmation à " . $parent_email);
+    write_log($uploadLog, "[" . date('c') . "] Echec de l'envoi de l'email de confirmation, attestation " . $recordId);
 }
 
 
@@ -402,8 +436,8 @@ if (!sendMail($parent_email, $subject, $body, $config)) {
     <div class="details">
       <p><strong>Nom du fichier :</strong> <?= htmlspecialchars(basename($destPath), ENT_QUOTES, 'UTF-8') ?></p>
       <p><strong>Déposé le :</strong> <?= date('d/m/Y à H:i', $now) ?></p>
-      <p><strong>Valide jusqu’au :</strong> <?= date('d/m/Y', $expiry) ?> (6 mois)</p>
-      <p style="margin-top: 1rem; font-size: 0.9rem; color: #6c757d;">Ce document remplace toute attestation précédemment fournie. Si cette attestation n'est pas renouvelée, elle sera conservée pendant <?= htmlspecialchars($retention_text, ENT_QUOTES, 'UTF-8') ?> après sa date d'expiration avant d'être définitivement supprimée de nos systèmes.</p>
+      <p><strong>Valide jusqu’au :</strong> <?= date('d/m/Y', $expiry) ?></p>
+      <p style="margin-top: 1rem; font-size: 0.9rem; color: #6c757d;">Si cette attestation n'est pas renouvelée, elle sera conservée pendant <?= htmlspecialchars($retention_text, ENT_QUOTES, 'UTF-8') ?> après sa date d'expiration avant d'être définitivement supprimée de nos systèmes.</p>
     </div>
 
     <div class="actions">

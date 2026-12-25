@@ -44,6 +44,12 @@ return [
     'page_size' => 25
   ],
 
+  // Durée de validité maximale acceptée au dépôt, en mois
+  'max_validity_months' => 6,
+
+  // Nombre de jours de conservation des journaux (storage/logs)
+  'log_retention_days' => 90,
+
   // Nombre de jours avant purge définitive des attestations supprimées
   'purge_deleted_after_days' => 365
 ];

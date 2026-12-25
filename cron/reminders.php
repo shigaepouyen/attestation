@@ -3,8 +3,8 @@
 // Ce script gère l'envoi des rappels et la suppression des attestations expirées.
 
 $config = require __DIR__ . '/../config.php';
-$db = new PDO('sqlite:' . $config['db_file']);
-$db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+require_once __DIR__ . '/../lib/db.php';
+$db = open_db($config);
 require_once __DIR__ . '/../lib/sendmail.php';
 
 $now = time();
@@ -66,9 +66,9 @@ EOT;
     if (sendMail($to, $subject, $body, $config)) {
         $upd = $db->prepare('UPDATE attestations SET reminder_sent = 1 WHERE id = ?');
         $upd->execute([$r['id']]);
-        echo $log_prefix . "Pre-reminder sent to {$to} for attestation ID {$r['id']}.\n";
+        echo $log_prefix . "Pre-reminder sent for attestation ID {$r['id']}.\n";
     } else {
-        echo $log_prefix . "ERROR: Failed to send pre-reminder to {$to} for attestation ID {$r['id']}.\n";
+        echo $log_prefix . "ERROR: Failed to send pre-reminder for attestation ID {$r['id']}.\n";
     }
 }
 
@@ -110,7 +110,7 @@ EOT;
     $upd = $db->prepare('UPDATE attestations SET deleted_at = ? WHERE id = ?');
     $upd->execute([$now, $r['id']]);
 
-    echo $log_prefix . "Expired attestation ID {$r['id']} for {$to} has been processed and deleted.\n";
+    echo $log_prefix . "Expired attestation ID {$r['id']} has been processed and deleted.\n";
 }
 
 echo $log_prefix . "Cron job finished.\n";

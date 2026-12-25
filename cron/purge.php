@@ -31,8 +31,19 @@ if (!file_exists($dbfile)) {
     log_message("Erreur: Fichier de base de données introuvable.");
     exit(1);
 }
-$db = new PDO('sqlite:' . $dbfile);
-$db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+require_once __DIR__ . '/../lib/db.php';
+require_once __DIR__ . '/../lib/deposits.php';
+require_once __DIR__ . '/../lib/logs.php';
+$db = open_db($config);
+
+// Journaux trop anciens et remplacements jamais confirmés, quel que soit le réglage de conservation
+$log_days = (int)($config['log_retention_days'] ?? LOG_RETENTION_DAYS);
+$pruned = 0;
+foreach (array_unique([$log_dir, dirname($config['csv_path'])]) as $dir) {
+    $pruned += prune_logs($dir, $log_days);
+}
+log_message("Journaux : {$pruned} ligne(s) de plus de {$log_days} jours retirée(s).");
+log_message('Remplacements non confirmés supprimés : ' . purge_pending($db, $config));
 
 $retention_days = $config['purge_deleted_after_days'] ?? 365;
 if ($retention_days <= 0) {

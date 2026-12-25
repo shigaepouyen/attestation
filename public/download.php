@@ -20,9 +20,9 @@ if (empty($config['db_file']) || empty($config['storage_dir'])) {
 
 // Connexion à la base de données
 try {
-    $db = new PDO('sqlite:' . $config['db_file']);
-    $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-} catch (PDOException $e) {
+    require_once __DIR__ . '/../lib/db.php';
+    $db = open_db($config);
+} catch (Throwable $e) {
     error_log("Erreur de connexion DB [download.php]: " . $e->getMessage());
     fail_download("Erreur de service.", 500);
 }

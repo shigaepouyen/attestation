@@ -4,8 +4,8 @@ session_start();
 $config = require __DIR__ . '/../config.php';
 $dbfile = $config['db_file'];
 if (!file_exists($dbfile)) { http_response_code(500); echo "Erreur: Fichier de base de données introuvable."; exit; }
-$db = new PDO('sqlite:' . $dbfile);
-$db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+require_once __DIR__ . '/../lib/db.php';
+$db = open_db($config);
 
 // Déconnexion
 if (isset($_GET['logout'])){ 

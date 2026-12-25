@@ -7,6 +7,8 @@ require_once __DIR__ . '/PHPMailer/PHPMailer.php';
 require_once __DIR__ . '/PHPMailer/SMTP.php';
 require_once __DIR__ . '/PHPMailer/Exception.php';
 
+require_once __DIR__ . '/logs.php';
+
 function _write_mail_log($logDir, $line) {
     try {
         if (!is_dir($logDir)) {
@@ -31,7 +33,7 @@ function sendMail($to, $subject, $body, $cfg, $cc = []) {
     }
     $sent = @mail($to, $subject, $body, $headers);
     if (!$sent) {
-        _write_mail_log($logDir, "mail() failed for recipient {$to}. Error: " . error_get_last()['message']);
+        _write_mail_log($logDir, "mail() failed for recipient " . mask_email($to) . ". Error: " . (error_get_last()['message'] ?? ''));
     }
     return $sent;
   }
@@ -61,7 +63,7 @@ function sendMail($to, $subject, $body, $cfg, $cc = []) {
     $m->send();
     return true;
   } catch (Exception $e) {
-    $error_message = "PHPMailer error for recipient {$to}: " . $m->ErrorInfo;
+    $error_message = str_replace($to, mask_email($to), "PHPMailer error for recipient {$to}: " . $m->ErrorInfo);
     _write_mail_log($logDir, $error_message);
     error_log($error_message); // Also log to standard PHP error log
     return false;
