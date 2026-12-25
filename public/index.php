@@ -1,6 +1,9 @@
 <?php
 // public/index.php
 session_start();
+$config = require __DIR__ . '/../config.php';
+require_once __DIR__ . '/../lib/deposits.php';
+$max_expiry = max_expiry_date($config);
 if (empty($_SESSION['csrf'])) {
     $_SESSION['csrf'] = bin2hex(random_bytes(32));
 }
@@ -9,7 +12,7 @@ $csrf = $_SESSION['csrf'];
 <!doctype html>
 <html lang="fr">
 <head>
-<meta charset="utf--8">
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Déposer votre attestation d’honorabilité</title>
 <style>
@@ -203,7 +206,7 @@ $csrf = $_SESSION['csrf'];
     </div>
 
     <div class="info-box">
-      <strong>Important :</strong> Votre adresse e-mail est essentielle. Elle nous permet d'associer le document à votre dossier et de vous notifier lorsque le renouvellement est nécessaire.
+      <strong>Important :</strong> Votre adresse e-mail est essentielle. Elle nous permet d'associer le document à votre dossier et de vous notifier lorsque le renouvellement est nécessaire. Si une attestation encore valable existe déjà pour cette adresse, vous recevrez un lien à ouvrir pour confirmer son remplacement.
     </div>
 
     <div class="card">
@@ -230,7 +233,7 @@ $csrf = $_SESSION['csrf'];
 
         <div style="margin-top: 1.5rem;">
             <label for="expiry_at">Date de fin de validité</label>
-            <input id="expiry_at" name="expiry_at" type="date" value="<?= date('Y-m-d', strtotime('+6 months')) ?>" required>
+            <input id="expiry_at" name="expiry_at" type="date" value="<?= $max_expiry ?>" min="<?= date('Y-m-d') ?>" max="<?= $max_expiry ?>" required>
             <p class="hint" style="text-align: left; margin-top: 0.25rem;">La date de fin de validité se trouve sur votre attestation. La date ci-dessus est une suggestion.</p>
         </div>
         

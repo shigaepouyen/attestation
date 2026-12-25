@@ -1,7 +1,6 @@
 <?php
 // cron/weekly_digest.php
 
-require __DIR__ . '/../config.php';
 $config = require __DIR__ . '/../config.php';
 
 date_default_timezone_set('Europe/Paris');
@@ -27,8 +26,8 @@ set_error_handler(function ($severity, $message, $file, $line) {
 
 try {
     // 3) DB
-    $db = new PDO('sqlite:' . $config['db_file']);
-    $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    require_once __DIR__ . '/../lib/db.php';
+    $db = open_db($config);
 
     require_once __DIR__ . '/../lib/sendmail.php';
 
@@ -81,13 +80,13 @@ try {
 
     if (!$sent) {
         // échec d’envoi: on logue sévèrement et on remonte un code d’erreur
-        logLine("ERREUR: échec d'envoi de l'e-mail à $to. Compte=$newSubmissionsCount");
+        logLine("ERREUR: échec d'envoi du rapport à la direction. Compte=$newSubmissionsCount");
         echo "Echec d'envoi de l'e-mail.\n";
         exit(2);
     }
 
-    logLine("OK: e-mail envoyé à $to. Compte=$newSubmissionsCount Lien=$reportLink");
-    echo "E-mail envoyé à $to\n";
+    logLine("OK: rapport envoyé à la direction. Compte=$newSubmissionsCount");
+    echo "Rapport envoyé à la direction.\n";
     exit(0);
 
 } catch (Throwable $e) {

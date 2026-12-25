@@ -23,6 +23,7 @@ if (empty($_SESSION['csrf']) || !is_string($_POST['csrf'] ?? null) || !hash_equa
 
 $config = require __DIR__ . '/../config.php';
 require_once __DIR__ . '/../lib/sendmail.php';
+require_once __DIR__ . '/../lib/db.php';
 
 $action = $_POST['action'] ?? '';
 $now = time();
@@ -30,11 +31,11 @@ $now = time();
 // Action de réinitialisation globale (ne nécessite pas d'ID)
 if ($action === 'global_reset') {
     try {
-        $db = new PDO('sqlite:' . $config['db_file']);
-        $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $db = open_db($config);
 
         // 1. Vider la table des attestations
         $db->exec('DELETE FROM attestations');
+        $db->exec('DELETE FROM pending_deposits');
 
         // 2. Supprimer tous les fichiers dans le répertoire de stockage
         $storageDir = rtrim($config['storage_dir'], '/');
@@ -64,8 +65,7 @@ if ($id <= 0 || !in_array($action, ['delete', 'remind'])) {
 }
 
 try {
-    $db = new PDO('sqlite:' . $config['db_file']);
-    $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    $db = open_db($config);
 
     $stmt = $db->prepare('SELECT * FROM attestations WHERE id = ?');
     $stmt->execute([$id]);

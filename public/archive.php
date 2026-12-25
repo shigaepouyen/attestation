@@ -32,8 +32,8 @@ if (!class_exists('ZipArchive')) {
 
 // --- Récupération de la liste des fichiers ---
 try {
-    $db = new PDO('sqlite:' . $config['db_file']);
-    $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    require_once __DIR__ . '/../lib/db.php';
+    $db = open_db($config);
     $now = time();
     $stmt = $db->prepare(
         'SELECT nom, prenom, filename FROM attestations
